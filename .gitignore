@@ -2,8 +2,11 @@
 # Copyright 2026 Canonical Ltd.
 
 # Packed SDK artifacts are build output; `sdkcraft try` stages them into the
-# Workshop try area instead.
+# Workshop try area instead. The gpg fixture is the one exception: the composed
+# spread jobs need a prebuilt gpg SDK because `sdkcraft test` stages only the
+# SDK under test.
 *.sdk
+!tests/fixtures/gpg/*.sdk
 
 # Local launch state and lock files.
 .workshop.lock

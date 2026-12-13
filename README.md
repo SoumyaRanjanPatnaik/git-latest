@@ -14,30 +14,42 @@ separate step.
 
 ## Reference workshop
 
-For the local try loop, define a workshop such as:
+List this SDK with the `gpg` SDK, which provides OpenPGP:
 
 ```yaml
 # workshop.yaml
 name: identity
 base: ubuntu@24.04
 sdks:
-  - name: try-git-identity
+  - name: gpg
+    channel: latest/stable
+  - name: git-identity
+    channel: latest/stable
+  - name: system
+    slots:
+      gpg-agent:
+        interface: tunnel
+        endpoint: $XDG_RUNTIME_DIR/gnupg/S.gpg-agent.extra
 ```
 
-Pack and stage the SDK from its source tree with `sdkcraft try`, then launch
-and connect the host agent:
+On the host, check the restricted agent socket with
+`gpgconf --list-dirs agent-extra-socket` and replace the slot endpoint if it
+differs. For the local try loop, pack each source tree with `sdkcraft try` and
+list `try-gpg` and `try-git-identity` instead; connections still use the bare
+SDK names.
+
+Launch, then connect the two capabilities separately:
 
 ```bash
 workshop launch
+workshop connect identity/gpg:gpg-agent identity/system:gpg-agent
 workshop connect identity/git-identity:ssh-agent
 ```
 
-The connection is never automatic. Check it with `workshop connections --all`;
-disconnect it with `workshop disconnect identity/git-identity:ssh-agent`.
-
-The gpg SDK can be listed alongside this one and its GnuPG tunnel connected
-separately once available. OpenPGP signing and SSH authentication are separate
-capabilities, so each can be enabled, used, and disconnected on its own.
+Neither connection is automatic. Check them with
+`workshop connections --all`; remove either with `workshop disconnect`.
+OpenPGP signing and SSH authentication are independent: enable, use, and
+disconnect each on its own.
 
 ## Setting the author identity
 
@@ -74,6 +86,47 @@ agent. None of them implies another.
 SSH commit signing is a further, separate opt-in: it uses an explicitly chosen
 SSH public key with Git's `ssh` signing format and the same agent connection.
 It is unrelated to author attribution or to authenticating a push.
+
+## OpenPGP commit signing
+
+The `gpg` SDK reaches the host's GnuPG agent through its restricted extra
+socket. The private signing key stays on the host; the workshop gets only the
+public certificate. Select an existing key by fingerprint on the host and
+export its certificate into the project:
+
+```bash
+gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10 }'
+gpg --armor --export YOUR_FINGERPRINT > signing-key.asc
+```
+
+Connect the GnuPG tunnel as shown above, then import the certificate and tell
+Git which key to sign with:
+
+```bash
+workshop exec -- gpg --batch --import /project/signing-key.asc
+workshop exec -- bash -lc 'git config --global user.signingkey YOUR_FINGERPRINT'
+```
+
+Commits stay unsigned until you ask for a signature:
+
+```bash
+workshop exec -- bash -lc 'cd /project/repo && git commit -S -m "signed change"'
+```
+
+Use `-S` on each commit, or opt in to signing every commit:
+
+```bash
+workshop exec -- bash -lc 'git config --global commit.gpgsign true'
+```
+
+A requested signature has no fallback: if the signing key cannot be reached,
+the commit fails and no unsigned commit is created. The SDK never switches to
+another key or signature format. If the key is locked, the usual passphrase
+prompt appears on the host, not inside the workshop.
+
+Signing works with the SSH agent disconnected, and SSH pushes work with the
+GnuPG tunnel disconnected. Set `gpg.format` only if you deliberately use a
+non-default signing format; see SSH commit signing below.
 
 ## SSH authentication
 
@@ -129,6 +182,24 @@ accept only when they match. Once accepted, the key is stored in the
 workshop user's `~/.ssh/known_hosts`, and later connections are checked
 against it. An unknown or changed host key is rejected by default; never work
 around that with `StrictHostKeyChecking=no`.
+
+## SSH commit signing (opt-in)
+
+Git can also sign commits with an SSH key through the same agent connection.
+This is a separate signature format from OpenPGP, with no automatic key
+selection and no switching between the two. Select the SSH public key
+explicitly, inside the workshop:
+
+```bash
+workshop exec -- bash -lc 'git config --global gpg.format ssh'
+workshop exec -- bash -lc 'git config --global user.signingkey ~/.ssh/id_ed25519.pub'
+```
+
+Use `-S` or set `commit.gpgsign true` as for OpenPGP. Signing uses the identity
+the host agent holds for that public key; the private key never enters the
+workshop. Opt in only when your forge and agent support SSH signatures. To go
+back to OpenPGP, set `gpg.format` back to `openpgp` (or unset it) and select a
+GnuPG fingerprint again.
 
 ## Disconnected agents
 

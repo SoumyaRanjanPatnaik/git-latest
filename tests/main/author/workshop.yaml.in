@@ -1,0 +1,10 @@
+# tests/main/author/workshop.yaml.in
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# Rendered by the task's prepare step (envsubst substitutes ${BASE}).
+
+name: test-git-identity
+base: ${BASE}
+sdks:
+  - name: try-git-identity

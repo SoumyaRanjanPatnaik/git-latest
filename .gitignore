@@ -1,2 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright 2026 Canonical Ltd.
+
+# Packed SDK artifacts are build output; `sdkcraft try` stages them into the
+# Workshop try area instead.
+*.sdk
+
+# Local launch state and lock files.
+.workshop.lock
+
+# Python helper caches.
+__pycache__/
+*.pyc
+
+# Spread reuse state is specific to the machine and its test VMs.
+tests/.spread-reuse.yaml

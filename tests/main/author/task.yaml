@@ -1,0 +1,48 @@
+# tests/main/author/task.yaml
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# The author identity is an ordinary workshop-global Git setting: it can be
+# set and read with plain git commands, repository-local settings still win,
+# and setup never writes either kind of configuration.
+
+summary: Set a workshop-global author identity and verify Git precedence
+
+prepare: |
+  envsubst '${BASE}' <workshop.yaml.in >workshop.yaml
+  workshop launch
+
+restore: |
+  workshop remove || true
+
+execute: |
+  # setup-project must not write repository-local config or a global file.
+  workshop exec -- bash -lc 'test ! -e /project/.git'
+  workshop exec -- bash -lc 'test ! -e "$HOME/.gitconfig"'
+  workshop exec -- bash -lc '! git config --global --get user.name >/dev/null 2>&1'
+
+  # Ordinary Git commands set the workshop-global author identity.
+  workshop exec -- bash -lc 'git config --global user.name "Workshop Author"'
+  workshop exec -- bash -lc 'git config --global user.email "workshop@example.com"'
+
+  workshop exec -- bash -lc 'git config --global --get user.name' | MATCH 'Workshop Author'
+  workshop exec -- bash -lc 'git config --global --get user.email' | MATCH 'workshop@example\.com'
+
+  # A repository in the project can override the author locally...
+  workshop exec -- bash -lc 'cd /project && git init -q && git config user.name "Repo Author" && git config user.email "repo@example.com"'
+
+  workshop exec -- bash -lc 'cd /project && test "$(git config --get user.name)" = "Repo Author"'
+  workshop exec -- bash -lc 'cd /project && test "$(git config --get user.email)" = "repo@example.com"'
+
+  # ...and the commit carries the repository-local author.
+  workshop exec -- bash -lc 'cd /project && git commit --allow-empty -q -m "local author"'
+  workshop exec -- bash -lc 'cd /project && test "$(git log -1 --format="%an <%ae>")" = "Repo Author <repo@example.com>"'
+
+  # The workshop-global identity is unchanged by the repository-local one.
+  workshop exec -- bash -lc 'test "$(git config --global --get user.name)" = "Workshop Author"'
+  workshop exec -- bash -lc 'test "$(git config --global --get user.email)" = "workshop@example.com"'
+
+debug: |
+  workshop exec -- bash -lc 'git config --global --list; cd /project && git config --local --list' || true
+  workshop changes || true
+  workshop tasks || true

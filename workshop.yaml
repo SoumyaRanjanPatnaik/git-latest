@@ -1,0 +1,16 @@
+# workshop.yaml
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# Throwaway consumer definition for the try loop: `sdkcraft try` here, then
+# `workshop launch --wait-on-error` from this directory. Ticket 02 adds the
+# gpg SDK and a system tunnel slot to this file.
+#
+# The ssh-agent plug is connected by hand after launch:
+#   workshop connect git-identity-try/git-identity:ssh-agent
+# Connection references use the bare SDK name, not the try- alias.
+
+name: git-identity-try
+base: ubuntu@24.04
+sdks:
+  - name: try-git-identity

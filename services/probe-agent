@@ -1,0 +1,48 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# Bounded, non-signing SSH agent probe. Usage: probe-agent [SOCKET]
+#
+# The socket defaults to SSH_AUTH_SOCK. Exit codes:
+#   0  the agent answers and holds one or more identities
+#   1  the agent answers but holds no identities
+#   2  no socket, unreachable, stalled, or an unexpected reply
+#
+# This is the contract used by check-health: an empty agent is a healthy user
+# choice, while an unreachable or stalled agent deserves a waiting state.
+# Only `ssh-add -l` is run: it never signs and never prompts.
+
+set -euo pipefail
+
+sock=${1:-${SSH_AUTH_SOCK:-}}
+if [[ -z $sock ]]; then
+  printf 'No SSH agent socket supplied and SSH_AUTH_SOCK is unset\n' >&2
+  exit 2
+fi
+if [[ ! -S $sock ]]; then
+  printf 'SSH agent socket is missing or not a socket: %s\n' "$sock" >&2
+  exit 2
+fi
+
+# Leave time for check-health's five-second budget. ssh-add -l exits 0 with
+# identities, 1 when the agent is reachable but empty, and 2 when it cannot
+# connect. A stalled agent is killed by timeout and mapped to 2 as well.
+status=0
+output=$(SSH_AUTH_SOCK=$sock timeout --kill-after=0.5s 3s ssh-add -l 2>&1) || status=$?
+case $status in
+  0)
+    exit 0
+    ;;
+  1)
+    exit 1
+    ;;
+  124 | 137)
+    printf 'SSH agent at %s did not answer within 3s\n' "$sock" >&2
+    exit 2
+    ;;
+  *)
+    printf 'SSH agent at %s is unreachable: %s\n' "$sock" "${output:-no reply}" >&2
+    exit 2
+    ;;
+esac

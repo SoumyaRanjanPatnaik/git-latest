@@ -1,0 +1,26 @@
+# tests/main/launch/task.yaml
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# The always-present smoke job: launch a workshop consuming the tried SDK
+# with no agents connected, verify the SDK's feature (Git and OpenSSH are
+# usable) and that check-health rolled up into a ready workshop.
+
+summary: Launch a workshop with the git-identity SDK and verify Git and OpenSSH
+
+prepare: |
+  envsubst '${BASE}' <workshop.yaml.in >workshop.yaml
+  workshop launch
+
+restore: |
+  workshop remove || true
+
+execute: |
+  workshop exec -- bash -lc 'git --version' | MATCH 'git version [0-9]+\.[0-9]+'
+  workshop exec -- bash -lc 'ssh -V 2>&1' | MATCH 'OpenSSH_[0-9]+\.[0-9]+'
+  workshop info | MATCH 'status:\s+ready'
+
+debug: |
+  workshop exec -- bash -lc 'git --version; ssh -V' || true
+  workshop changes || true
+  workshop tasks || true

@@ -1,0 +1,43 @@
+# git-identity/sdkcraft.yaml
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# Git and OpenSSH for a workshop. The Git author identity is a workshop-global
+# setting; SSH authentication uses the identities held by the host's SSH agent
+# through Workshop's ssh-agent interface. The nil part adopts the SDK release
+# version from VERSION.
+
+name: git-identity
+adopt-info: version
+title: Git identity with the host's SSH agent
+summary: Git and OpenSSH with a workshop-global author and the host SSH agent
+description: |
+  This SDK provides Git and OpenSSH for a workshop. The Git author name and
+  email are ordinary workshop-global Git settings, while SSH authentication
+  uses the identities held by the host's SSH agent. Private keys stay on the
+  host, repository-local Git settings still take precedence, and the workshop
+  launches ready whether or not an agent is connected.
+license: GPL-3.0-or-later
+
+# Multi-base layout: one platform key per base and architecture; no base or
+# build-base key. Only Ubuntu 24.04 amd64 is in scope for this SDK.
+platforms:
+  ubuntu@24.04:amd64:
+
+parts:
+  version:
+    plugin: nil
+    override-pull: |
+      VERSION=$(cat "$CRAFT_PROJECT_DIR/VERSION")
+      craftctl set version="$VERSION"
+  services:
+    plugin: dump
+    source: services
+    source-type: local
+
+# Workshop's ssh-agent interface supplies a proxy socket and SSH_AUTH_SOCK for
+# the workshop user. The consumer connects the plug to the built-in
+# system:ssh-agent slot by hand; a host agent is never exposed automatically.
+plugs:
+  ssh-agent:
+    interface: ssh-agent

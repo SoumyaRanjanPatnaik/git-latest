@@ -132,6 +132,7 @@ execute: |
   workshop exec -- bash -lc 'git config --global user.name "Refresh Author"'
   workshop exec -- bash -lc 'git config --global user.email "refresh@example.invalid"'
   workshop exec -- bash -lc "git config --global user.signingkey '$fpr'"
+  workshop exec -- bash -lc 'git config --global gpg.format openpgp'
   workshop exec -- bash -lc 'git config --global commit.gpgsign true'
   workshop exec -- gpg --batch --import /project/public.asc
   workshop exec -- bash -lc \
@@ -146,15 +147,20 @@ execute: |
   git --git-dir="$remote" rev-parse refs/heads/before >/tmp/refresh-before
   test "$(cat /tmp/refresh-before)" = "$(git -C repo rev-parse HEAD)"
 
-  # The state hook carries identity data only: no private keys, passphrases,
-  # sockets, whole config files, or GnuPG home.
+  # The exact saved state is a documented deliverable and is not observable
+  # after a refresh (the old revision is gone), so invoke the state hook with a
+  # scratch directory as a contract check. The refresh below still verifies the
+  # user-observable result.
   workshop exec -- sudo rm -rf /tmp/git-identity-state
+  hook=$(workshop exec -- sudo find /var/lib/workshop/sdk/git-identity \
+    -type f -name save-state)
+  test -n "$hook"
   workshop exec -- sudo env SDK_STATE_DIR=/tmp/git-identity-state \
-    SDK=/var/lib/workshop/sdk/git-identity \
-    /var/lib/workshop/sdk/git-identity/sdk/hooks/save-state
+    SDK=/var/lib/workshop/sdk/git-identity "$hook"
   workshop exec -- sudo bash -lc 'ls -1 /tmp/git-identity-state' >state-files
   cat >expected <<EOF
   git-commit.gpgsign
+  git-gpg.format
   git-user.email
   git-user.name
   git-user.signingkey
@@ -184,6 +190,8 @@ execute: |
     'test "$(git config --global --get user.email)" = "refresh@example.invalid"'
   workshop exec -- bash -lc \
     "test \"\$(git config --global --get user.signingkey)\" = '$fpr'"
+  workshop exec -- bash -lc \
+    'test "$(git config --global --get gpg.format)" = "openpgp"'
   workshop exec -- bash -lc \
     'test "$(git config --global --get commit.gpgsign)" = "true"'
 

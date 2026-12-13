@@ -58,24 +58,6 @@ Neither connection is automatic. Check them with
 OpenPGP signing and SSH authentication are independent: enable, use, and
 disconnect each on its own. See the independence matrix below.
 
-## Reference workshop (published)
-
-```yaml
-# workshop.yaml
-name: identity
-base: ubuntu@24.04
-sdks:
-  - name: gpg
-    channel: latest/stable
-  - name: git-identity
-    channel: latest/stable
-  - name: system
-    slots:
-      gpg-agent:
-        interface: tunnel
-        endpoint: $XDG_RUNTIME_DIR/gnupg/S.gpg-agent.extra
-```
-
 ## Setting the author identity
 
 The author name and email are ordinary workshop-global Git settings. Use plain
@@ -156,7 +138,8 @@ non-default signing format; see SSH commit signing below.
 ## SSH authentication
 
 With the plug connected, Workshop sets `SSH_AUTH_SOCK` for the workshop user.
-List the identities the host agent offers:
+Connecting `identity/git-identity:ssh-agent` pairs it with Workshop's built-in
+`system:ssh-agent` slot. List the identities the host agent offers:
 
 ```bash
 workshop exec -- bash -lc 'ssh-add -l'

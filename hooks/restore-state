@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# restore-state: runs as root on the NEW revision after every SDK's
+# setup-project, so GnuPG's home and socket wiring already exist. Replay only
+# what save-state captured; on a first launch the state directory is empty and
+# every step is skipped.
+
+set -euo pipefail
+
+state=$SDK_STATE_DIR
+workshop_home=$(getent passwd workshop | cut -d: -f6)
+
+restore_git() {
+  local key=$1
+  if [[ -f "$state/git-$key" ]]; then
+    sudo -u workshop --login git config --global "$key" "$(cat "$state/git-$key")"
+  fi
+}
+
+restore_git user.name
+restore_git user.email
+restore_git user.signingkey
+restore_git gpg.format
+# An explicit false is preserved because the file's presence, not its value,
+# decides whether the setting is restored.
+restore_git commit.gpgsign
+
+# Reimport the selected public certificate. GnuPG is optional here: the gpg SDK
+# provides it, and without that SDK there is nothing to import into.
+if [[ -s "$state/openpgp-public.asc" ]] && command -v gpg >/dev/null 2>&1; then
+  install -d -m 700 -o workshop -g workshop "$workshop_home/.gnupg"
+  sudo -u workshop --login gpg --batch --import "$state/openpgp-public.asc"
+fi
+
+# Restore the workshop-verified host keys with workshop ownership.
+if [[ -f "$state/known_hosts" ]]; then
+  install -d -m 700 -o workshop -g workshop "$workshop_home/.ssh"
+  install -m 600 -o workshop -g workshop \
+    "$state/known_hosts" "$workshop_home/.ssh/known_hosts"
+fi

@@ -12,9 +12,53 @@ The SDK installs Git and the OpenSSH client, declares the `ssh-agent` plug,
 and launches Ready with no agent connected. Connecting the agent is a manual,
 separate step.
 
-## Reference workshop
+## Quickstart
 
-List this SDK with the `gpg` SDK, which provides OpenPGP:
+Start on a clean Ubuntu 24.04 host with Workshop and LXD installed, an SSH
+agent holding your identity, and a GnuPG agent (`gpgconf --launch gpg-agent`).
+From each SDK source tree, stage the locally tried artifact:
+
+```bash
+(cd gpg && sdkcraft try)
+(cd git-identity && sdkcraft try)
+```
+
+Then define the workshop:
+
+```yaml
+# workshop.yaml
+name: identity
+base: ubuntu@24.04
+sdks:
+  - name: try-gpg
+  - name: try-git-identity
+  - name: system
+    slots:
+      gpg-agent:
+        interface: tunnel
+        endpoint: $XDG_RUNTIME_DIR/gnupg/S.gpg-agent.extra
+```
+
+The `try-` prefix belongs in `sdks:` only: connections use the underlying
+`gpg` and `git-identity` names. A published workshop lists `gpg` and
+`git-identity` with a `channel` instead.
+
+On the host, check the restricted agent socket with
+`gpgconf --list-dirs agent-extra-socket` and replace the slot endpoint if it
+differs. Launch, then connect the two capabilities separately:
+
+```bash
+workshop launch
+workshop connect identity/gpg:gpg-agent identity/system:gpg-agent
+workshop connect identity/git-identity:ssh-agent
+```
+
+Neither connection is automatic. Check them with
+`workshop connections --all`; remove either with `workshop disconnect`.
+OpenPGP signing and SSH authentication are independent: enable, use, and
+disconnect each on its own. See the independence matrix below.
+
+## Reference workshop (published)
 
 ```yaml
 # workshop.yaml
@@ -31,25 +75,6 @@ sdks:
         interface: tunnel
         endpoint: $XDG_RUNTIME_DIR/gnupg/S.gpg-agent.extra
 ```
-
-On the host, check the restricted agent socket with
-`gpgconf --list-dirs agent-extra-socket` and replace the slot endpoint if it
-differs. For the local try loop, pack each source tree with `sdkcraft try` and
-list `try-gpg` and `try-git-identity` instead; connections still use the bare
-SDK names.
-
-Launch, then connect the two capabilities separately:
-
-```bash
-workshop launch
-workshop connect identity/gpg:gpg-agent identity/system:gpg-agent
-workshop connect identity/git-identity:ssh-agent
-```
-
-Neither connection is automatic. Check them with
-`workshop connections --all`; remove either with `workshop disconnect`.
-OpenPGP signing and SSH authentication are independent: enable, use, and
-disconnect each on its own.
 
 ## Setting the author identity
 
@@ -201,13 +226,48 @@ workshop. Opt in only when your forge and agent support SSH signatures. To go
 back to OpenPGP, set `gpg.format` back to `openpgp` (or unset it) and select a
 GnuPG fingerprint again.
 
+## Independence
+
+| Capability | Needs the GnuPG tunnel | Needs the SSH agent |
+|------------|------------------------|---------------------|
+| Author identity and local Git | no | no |
+| OpenPGP commit signing | yes | no |
+| SSH remote authentication | no | yes |
+| SSH commit signing (opt-in) | no | yes |
+
+These are separate capabilities, not a chain. Signing works with the SSH agent
+disconnected; pushing works with the GnuPG tunnel disconnected.
+
+## Refresh and persistence
+
+A refresh replaces the workshop filesystem. The SDK saves and restores only:
+
+- the workshop-global author name and email;
+- the signing format, selected signing key, and an explicit `commit.gpgsign`
+  choice, including `false`;
+- the selected OpenPGP public certificate, reimported after GnuPG setup;
+- the host keys verified inside the workshop (`~/.ssh/known_hosts`).
+
+It does not save private keys, passphrases, agent sockets, the GnuPG home,
+whole Git or SSH configuration files, or anything from the host. Manual agent
+connections survive a refresh while both endpoints stay the same.
+
+After a refresh, `workshop connections --all` shows the connections, the
+author and signing settings are effective again, and signing and pushing work
+without re-importing the certificate or re-verifying the server. A first
+launch with no saved state is Ready and behaves normally.
+
 ## Disconnected agents
 
-A disconnected SSH agent is normal. The workshop remains Ready, Git still
-works locally, and the author identity is still usable. Only operations that
-need the agent — such as fetching or pushing over SSH — fail until the plug is
-connected again. Health distinguishes an empty connected agent (healthy) from
-an agent socket that is present but unreachable or stalled (Waiting).
+Either agent may be disconnected, including at launch. The workshop remains
+Ready, Git still works locally, and the author identity is still usable.
+Operations that need a disconnected capability fail until it is connected
+again. A requested signature fails closed: it never becomes an unsigned commit
+and never switches to another key or format.
+
+Health distinguishes an empty connected SSH agent (healthy) from an agent
+socket that is present but unreachable or stalled (Waiting). Check what the
+agent offers with `ssh-add -l`.
 
 ## Privacy
 

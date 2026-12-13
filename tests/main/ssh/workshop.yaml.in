@@ -1,0 +1,18 @@
+# tests/main/ssh/workshop.yaml.in
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# Rendered by the task's prepare step. The gpg SDK is listed but its tunnel is
+# never connected, so the push below proves SSH authentication works with
+# OpenPGP disconnected. Connections use the bare SDK names.
+
+name: test-git-identity-ssh
+base: ${BASE}
+sdks:
+  - name: try-gpg
+  - name: try-git-identity
+  - name: system
+    slots:
+      gpg-agent:
+        interface: tunnel
+        endpoint: $XDG_RUNTIME_DIR/gnupg/S.gpg-agent.extra

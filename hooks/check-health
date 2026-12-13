@@ -1,0 +1,63 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# check-health: runs as root after every SDK's setup-project (launch) or
+# restore-state (refresh/restore). Test the real feature, not mere
+# installation, and report within five seconds.
+#
+# A disconnected SSH agent is the normal state of a fresh workshop — the
+# ssh-agent interface never auto-connects — so it is healthy. Once the user
+# has connected the plug, a bounded non-signing probe must distinguish an
+# empty agent from an unreachable one without prompting.
+
+set -euo pipefail
+
+# The feature is installed and usable.
+if ! git --version >/dev/null 2>&1; then
+  workshopctl set-health error --code=git-missing \
+    "git is not installed; run: workshop refresh"
+  exit
+fi
+if ! ssh -V >/dev/null 2>&1; then
+  workshopctl set-health error --code=ssh-missing \
+    "the OpenSSH client is not installed; run: workshop refresh"
+  exit
+fi
+
+# A fresh workshop has no global Git configuration. Git 2.43 reports a
+# missing global file as an error, so only a present-but-unreadable file is a
+# failure. `git config --global` reads both ~/.gitconfig and
+# ~/.config/git/config.
+if ! sudo -u workshop --login git config --global --list >/dev/null 2>&1; then
+  if sudo -u workshop --login test -e /home/workshop/.gitconfig ||
+    sudo -u workshop --login test -e /home/workshop/.config/git/config; then
+    workshopctl set-health error --code=git-config \
+      "the workshop-global Git configuration is not readable; run: workshop refresh"
+    exit
+  fi
+fi
+
+# SSH_AUTH_SOCK is set for the workshop user only while the ssh-agent plug is
+# connected. Unset or absent means disconnected, which is healthy.
+sock=$(sudo -u workshop --login bash -c 'printf %s "${SSH_AUTH_SOCK:-}"')
+if [[ -z $sock || ! -S $sock ]]; then
+  workshopctl set-health okay
+  exit
+fi
+
+# Only ssh-add -l is used: no signing and no prompting. Exit 0 (identities)
+# and 1 (reachable but empty) are both healthy; anything else means the agent
+# is unreachable, stalled, or the probe itself failed, so stay waiting and
+# let Workshop retry.
+status=0
+output=$(sudo -u workshop --login "$SDK/probe-agent" "$sock" 2>&1) || status=$?
+case $status in
+  0 | 1)
+    workshopctl set-health okay
+    ;;
+  *)
+    workshopctl set-health waiting --code=agent-unreachable \
+      "SSH agent at $sock is not answering: ${output:-no reply}"
+    ;;
+esac

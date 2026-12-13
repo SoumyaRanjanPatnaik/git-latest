@@ -1,0 +1,115 @@
+# tests/main/wiring/task.yaml
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# The agent wiring, exercised against a real ssh-agent on the host:
+#   * probe-agent reports empty (1), identities (0), missing socket (2) and a
+#     stalled socket (2, bounded) without prompting;
+#   * the connected interface makes the host agent's identity visible inside
+#     the workshop through ssh-add -l, without any private key in the project;
+#   * a workshop with the agent disconnected stays ready.
+
+summary: Verify the bounded SSH agent probe and the connected ssh-agent wiring
+
+prepare: |
+  envsubst '${BASE}' <workshop.yaml.in >workshop.yaml
+
+  # Keep the disposable private key out of the shared project directory.
+  agent_dir=/tmp/git-identity-wiring
+  rm -rf "$agent_dir"
+  mkdir -p "$agent_dir"
+
+  ssh-agent -s >"$agent_dir/agent.env"
+  . "$agent_dir/agent.env" >/dev/null
+  ssh-keygen -q -t ed25519 -N '' -C git-identity-test -f "$agent_dir/id_ed25519"
+  ssh-add "$agent_dir/id_ed25519"
+
+  # Workshop looks up the host user's SSH_AUTH_SOCK in the systemd user
+  # manager, not in this task's shell. Start the manager if the VM has no
+  # login session, then publish the disposable agent there.
+  runtime_dir="/run/user/$(id -u)"
+  if [ ! -S "$runtime_dir/bus" ]; then
+    sudo systemctl start "user@$(id -u).service"
+    for _ in 1 2 3 4 5; do
+      [ -S "$runtime_dir/bus" ] && break
+      sleep 1
+    done
+  fi
+  export XDG_RUNTIME_DIR="$runtime_dir"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus"
+  systemctl --user set-environment SSH_AUTH_SOCK="$SSH_AUTH_SOCK"
+
+  # Launch with the disposable host agent published so the built-in
+  # system:ssh-agent slot exposes it.
+  workshop launch
+
+  # Unit-test the probe the SDK actually ships.
+  workshop exec -- cat /var/lib/workshop/sdk/git-identity/probe-agent >probe-agent
+  chmod +x probe-agent
+
+restore: |
+  workshop remove || true
+  runtime_dir="/run/user/$(id -u)"
+  if [ -S "$runtime_dir/bus" ]; then
+    XDG_RUNTIME_DIR="$runtime_dir" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
+      systemctl --user unset-environment SSH_AUTH_SOCK || true
+  fi
+  if [ -f /tmp/git-identity-wiring/agent.env ]; then
+    . /tmp/git-identity-wiring/agent.env >/dev/null 2>&1 || true
+    ssh-agent -k >/dev/null 2>&1 || true
+  fi
+  rm -rf /tmp/git-identity-wiring probe-agent
+
+execute: |
+  . /tmp/git-identity-wiring/agent.env >/dev/null
+
+  expect_exit() {
+    expected=$1
+    shift
+    set +e
+    "$@"
+    actual=$?
+    set -e
+    if [ "$actual" -ne "$expected" ]; then
+      echo "expected exit $expected, got $actual: $*" >&2
+      exit 1
+    fi
+  }
+
+  # Reachable but empty agent: not an error, just no identities.
+  ssh-add -D >/dev/null 2>&1 || true
+  expect_exit 1 ./probe-agent "$SSH_AUTH_SOCK"
+
+  # The same real agent with its disposable identity loaded.
+  ssh-add /tmp/git-identity-wiring/id_ed25519 >/dev/null 2>&1
+  expect_exit 0 ./probe-agent "$SSH_AUTH_SOCK"
+  expect_exit 0 ./probe-agent
+
+  # No socket at all, and a socket that accepts then stalls. The stalled case
+  # must fail closed within the probe's own timeout.
+  expect_exit 2 ./probe-agent "$PWD/not-a-socket"
+  python3 stalled.py "$PWD/probe-agent"
+
+  # A disconnected agent is the normal state, not a health failure.
+  workshop info | MATCH 'status:\s+ready'
+
+  # The interface is manual: connect it and use the host agent's identity.
+  workshop connect test-git-identity/git-identity:ssh-agent
+  workshop exec -- bash -lc 'ssh-add -l' | MATCH 'SHA256:'
+  workshop exec -- bash -lc 'ssh-add -l' | MATCH 'git-identity-test'
+
+  # The private key stayed on the host; only the public identity crossed.
+  workshop exec -- bash -lc 'test ! -e /project/id_ed25519'
+  workshop exec -- bash -lc 'test ! -e /project/agent.env'
+
+  # After disconnecting, the workshop is still ready.
+  workshop disconnect test-git-identity/git-identity:ssh-agent
+  workshop refresh
+  workshop info | MATCH 'status:\s+ready'
+
+debug: |
+  workshop connections --all || true
+  workshop exec -- bash -lc 'env | grep SSH_AUTH_SOCK || true; ssh-add -l || true' || true
+  workshop changes || true
+  workshop tasks || true

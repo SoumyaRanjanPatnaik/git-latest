@@ -1,0 +1,19 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# setup-project: runs as the workshop user in /project/, after the project
+# mount and after auto-connect. A manual `workshop connect` of the ssh-agent
+# plug may not have happened yet, so nothing here may assume an agent is
+# reachable.
+
+set -euo pipefail
+
+# Keep the workshop user's SSH directory private. `install -d` is idempotent
+# and leaves any existing known_hosts or config untouched.
+install -d -m 700 "$HOME/.ssh"
+
+# Deliberately nothing else: no ~/.ssh/config, no repository-local Git
+# configuration, no import of the host's Git or SSH configuration, no author
+# or signing settings, and no gpg-agent. The user opts in with ordinary
+# commands, and the gpg SDK owns anything GnuPG-related.

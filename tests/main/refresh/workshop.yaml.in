@@ -1,0 +1,18 @@
+# tests/main/refresh/workshop.yaml.in
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# Rendered by the task's prepare step. Both capabilities are connected by hand
+# and must survive a refresh. The system slot is the disposable host agent's
+# restricted extra socket.
+
+name: test-git-identity-refresh
+base: ${BASE}
+sdks:
+  - name: try-gpg
+  - name: try-git-identity
+  - name: system
+    slots:
+      gpg-agent:
+        interface: tunnel
+        endpoint: "${AGENT_SOCKET}"

@@ -1,0 +1,231 @@
+# tests/main/refresh/task.yaml
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# A configured workshop keeps its identity across refresh: author name/email,
+# signing key and explicit signing preference, the selected public certificate,
+# and the workshop-verified known_hosts. Signing and pushing work again without
+# re-importing the certificate or reconfiguring Git.
+#
+# The save-state hook is also invoked directly with a scratch state directory
+# to prove its contents: identity data only, no private keys or GnuPG home.
+
+summary: Preserve Git identity, signing setup, and verified host keys across refresh
+
+prepare: |
+  agent_home=$(mktemp -d "$HOME/.gpg-test.XXXXXX")
+  printf '%s\n' "$agent_home" >agent-home
+  gpg-agent --homedir "$agent_home" --extra-socket "$agent_home/S.extra" --daemon \
+    </dev/null >/dev/null 2>"$agent_home/agent.log"
+  for _ in $(seq 1 50); do
+    [ -S "$agent_home/S.extra" ] && break
+    sleep 0.1
+  done
+  host_gpg=(gpg --homedir "$agent_home" --batch)
+  "${host_gpg[@]}" --pinentry-mode loopback --passphrase '' \
+    --quick-generate-key 'Refresh Author <refresh@example.invalid>' \
+    ed25519 sign never
+  fpr=$("${host_gpg[@]}" --with-colons --list-keys |
+    awk -F: '$1 == "fpr" { print $10; exit }')
+  printf '%s\n' "$fpr" >fingerprint
+  "${host_gpg[@]}" --armor --export "$fpr" >public.asc
+
+  agent_dir=/tmp/git-identity-refresh-agent
+  remote_dir=/tmp/git-identity-refresh-remote
+  rm -rf "$agent_dir" "$remote_dir"
+  mkdir -p "$agent_dir" "$remote_dir"
+  ssh-agent -s </dev/null >"$agent_dir/agent.env" 2>/dev/null
+  . "$agent_dir/agent.env" >/dev/null
+  ssh-keygen -q -t ed25519 -N '' -C refresh -f "$agent_dir/id_refresh"
+  ssh-add "$agent_dir/id_refresh"
+  cp "$agent_dir/id_refresh.pub" .
+
+  runtime_dir="/run/user/$(id -u)"
+  if [ ! -S "$runtime_dir/bus" ]; then
+    sudo systemctl start "user@$(id -u).service"
+    for _ in 1 2 3 4 5; do
+      [ -S "$runtime_dir/bus" ] && break
+      sleep 1
+    done
+  fi
+  export XDG_RUNTIME_DIR="$runtime_dir"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus"
+  systemctl --user set-environment SSH_AUTH_SOCK="$SSH_AUTH_SOCK"
+
+  ssh-keygen -q -t ed25519 -N '' -f "$remote_dir/host_key"
+  cp "$agent_dir/id_refresh.pub" "$remote_dir/authorized_keys"
+  chmod 600 "$remote_dir/authorized_keys"
+  cat >"$remote_dir/sshd_config" <<EOF
+  Port 2222
+  ListenAddress 0.0.0.0
+  HostKey $remote_dir/host_key
+  PidFile $remote_dir/sshd.pid
+  AuthorizedKeysFile $remote_dir/authorized_keys
+  PasswordAuthentication no
+  KbdInteractiveAuthentication no
+  UsePAM no
+  StrictModes no
+  EOF
+  git init -q --bare "$remote_dir/repo.git"
+  sudo /usr/sbin/sshd -f "$remote_dir/sshd_config"
+
+  # In-project marker SDKs let a refresh actually rebuild; the test adds them
+  # to workshop.yaml only when it wants a rebuild.
+  mkdir -p .workshop/refresh-marker .workshop/refresh-marker2
+  printf 'name: refresh-marker\n' >.workshop/refresh-marker/sdk.yaml
+  printf 'name: refresh-marker2\n' >.workshop/refresh-marker2/sdk.yaml
+
+  AGENT_SOCKET="$agent_home/S.extra" \
+    envsubst '${BASE} ${AGENT_SOCKET}' <workshop.yaml.in >workshop.yaml
+  workshop launch
+  workshop connect test-git-identity-refresh/gpg:gpg-agent \
+    test-git-identity-refresh/system:gpg-agent
+  workshop connect test-git-identity-refresh/git-identity:ssh-agent
+
+restore: |
+  workshop remove || true
+  if [ -f agent-home ]; then
+    agent_home=$(cat agent-home)
+    gpgconf --homedir "$agent_home" --kill gpg-agent || true
+    rm -rf -- "$agent_home"
+  fi
+  if [ -f /tmp/git-identity-refresh-remote/sshd.pid ]; then
+    sudo kill "$(cat /tmp/git-identity-refresh-remote/sshd.pid)" 2>/dev/null || true
+  fi
+  runtime_dir="/run/user/$(id -u)"
+  if [ -S "$runtime_dir/bus" ]; then
+    XDG_RUNTIME_DIR="$runtime_dir" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
+      systemctl --user unset-environment SSH_AUTH_SOCK || true
+  fi
+  if [ -f /tmp/git-identity-refresh-agent/agent.env ]; then
+    . /tmp/git-identity-refresh-agent/agent.env >/dev/null 2>&1 || true
+    ssh-agent -k >/dev/null 2>&1 || true
+  fi
+  rm -rf agent-home public.asc fingerprint .workshop \
+    /tmp/git-identity-refresh-agent /tmp/git-identity-refresh-remote \
+    id_refresh.pub known_hosts state-files expected \
+    /tmp/refresh-before /tmp/refresh-after
+
+execute: |
+  verify_commit() {
+    GNUPGHOME="$(cat agent-home)" git -C repo verify-commit "$1" >/dev/null 2>&1
+  }
+  has_signature() {
+    git -C repo cat-file commit "$1" | grep -q '^gpgsig '
+  }
+  fpr=$(cat fingerprint)
+  gateway=$(workshop exec -- bash -lc \
+    "ip route show default | awk '/^default/ {print \$3; exit}'")
+  test -n "$gateway"
+  remote="/tmp/git-identity-refresh-remote/repo.git"
+
+  # A first launch with no saved state is Ready.
+  workshop info | MATCH 'status:\s+ready'
+
+  # Verify the server host key once and store it in the workshop.
+  printf '[%s]:2222 %s\n' "$gateway" \
+    "$(cat /tmp/git-identity-refresh-remote/host_key.pub)" >known_hosts
+  workshop exec -- install -m 600 -D /project/known_hosts /home/workshop/.ssh/known_hosts
+
+  # Configure the identity exactly as the README describes.
+  workshop exec -- bash -lc 'git config --global user.name "Refresh Author"'
+  workshop exec -- bash -lc 'git config --global user.email "refresh@example.invalid"'
+  workshop exec -- bash -lc "git config --global user.signingkey '$fpr'"
+  workshop exec -- bash -lc 'git config --global commit.gpgsign true'
+  workshop exec -- gpg --batch --import /project/public.asc
+  workshop exec -- bash -lc \
+    'cd /project && git init -q repo && cd repo &&
+     git commit --allow-empty -q -m before-refresh'
+  has_signature HEAD
+  verify_commit HEAD
+  workshop exec -- bash -lc \
+    "cd /project/repo &&
+     GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' \
+     git push ssh://ubuntu@$gateway:2222$remote HEAD:refs/heads/before"
+  git --git-dir="$remote" rev-parse refs/heads/before >/tmp/refresh-before
+  test "$(cat /tmp/refresh-before)" = "$(git -C repo rev-parse HEAD)"
+
+  # The state hook carries identity data only: no private keys, passphrases,
+  # sockets, whole config files, or GnuPG home.
+  workshop exec -- sudo rm -rf /tmp/git-identity-state
+  workshop exec -- sudo env SDK_STATE_DIR=/tmp/git-identity-state \
+    SDK=/var/lib/workshop/sdk/git-identity \
+    /var/lib/workshop/sdk/git-identity/sdk/hooks/save-state
+  workshop exec -- sudo bash -lc 'ls -1 /tmp/git-identity-state' >state-files
+  cat >expected <<EOF
+  git-commit.gpgsign
+  git-user.email
+  git-user.name
+  git-user.signingkey
+  known_hosts
+  openpgp-public.asc
+  EOF
+  diff -u expected state-files
+  workshop exec -- sudo bash -lc \
+    '! grep -R -q "PRIVATE KEY" /tmp/git-identity-state &&
+     test ! -e /tmp/git-identity-state/private-keys-v1.d &&
+     test ! -e /tmp/git-identity-state/pubring.kbx &&
+     grep -q "BEGIN PGP PUBLIC KEY BLOCK" /tmp/git-identity-state/openpgp-public.asc'
+  workshop exec -- sudo rm -rf /tmp/git-identity-state
+
+  # Refresh for real by adding an in-project SDK to the definition.
+  sed -i '/- name: try-git-identity/a\  - name: project-refresh-marker' workshop.yaml
+  workshop refresh
+  workshop info | MATCH 'status:\s+ready'
+  workshop connections --all >connections
+  MATCH 'gpg:gpg-agent.*system:gpg-agent' <connections
+  MATCH 'ssh-agent.*system:ssh-agent' <connections
+
+  # Author, signing key, and the explicit signing preference survived.
+  workshop exec -- bash -lc \
+    'test "$(git config --global --get user.name)" = "Refresh Author"'
+  workshop exec -- bash -lc \
+    'test "$(git config --global --get user.email)" = "refresh@example.invalid"'
+  workshop exec -- bash -lc \
+    "test \"\$(git config --global --get user.signingkey)\" = '$fpr'"
+  workshop exec -- bash -lc \
+    'test "$(git config --global --get commit.gpgsign)" = "true"'
+
+  # The public certificate was reimported, and the host key is still trusted.
+  workshop exec -- gpg --batch --list-keys "$fpr" | MATCH 'Refresh Author'
+  workshop exec -- bash -lc "grep -q '$gateway' ~/.ssh/known_hosts"
+
+  # Sign and push again without re-importing anything or re-verifying the host.
+  workshop exec -- bash -lc 'cd /project/repo && git commit --allow-empty -q -m after-refresh'
+  has_signature HEAD
+  verify_commit HEAD
+  workshop exec -- bash -lc \
+    "cd /project/repo &&
+     GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes' \
+     git push ssh://ubuntu@$gateway:2222$remote HEAD:refs/heads/after"
+  git --git-dir="$remote" rev-parse refs/heads/after >/tmp/refresh-after
+  test "$(cat /tmp/refresh-after)" = "$(git -C repo rev-parse HEAD)"
+
+  # An explicit false signing preference is preserved too.
+  workshop exec -- bash -lc 'git config --global commit.gpgsign false'
+  sed -i '/- name: try-git-identity/a\  - name: project-refresh-marker2' workshop.yaml
+  workshop refresh
+  workshop info | MATCH 'status:\s+ready'
+  workshop exec -- bash -lc \
+    'test "$(git config --global --get commit.gpgsign)" = "false"'
+  workshop exec -- bash -lc \
+    'cd /project/repo && git commit --allow-empty -q -m explicit-false'
+  if has_signature HEAD; then
+    echo 'an explicit false signing preference was not preserved' >&2
+    exit 1
+  fi
+
+  # No private key material crossed into the workshop.
+  workshop exec -- bash -lc \
+    '! find "$HOME/.gnupg" -type f -path "*/private-keys-v1.d/*" | grep -q .'
+  workshop exec -- bash -lc 'test ! -e ~/.ssh/id_refresh'
+
+debug: |
+  workshop connections --all || true
+  workshop info || true
+  workshop exec -- bash -lc 'git config --global --list; gpg --batch --list-keys; cat ~/.ssh/known_hosts' || true
+  git -C repo log --show-signature --oneline || true
+  git --git-dir=/tmp/git-identity-refresh-remote/repo.git show-ref || true
+  workshop changes || true
+  workshop tasks || true

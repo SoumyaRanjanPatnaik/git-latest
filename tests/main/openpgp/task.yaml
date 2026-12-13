@@ -1,0 +1,106 @@
+# tests/main/openpgp/task.yaml
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# OpenPGP signing composed with the gpg SDK. The fixture private key stays on
+# the test-host agent; the workshop imports only the public certificate.
+# Unsigned commits are the default, `-S` is explicit, default signing is an
+# opt-in, and a requested signature fails closed when the signer is gone.
+# The SSH agent is never connected here, proving the capabilities independent.
+
+summary: Sign commits with the host's OpenPGP key and verify fail-closed behavior
+
+prepare: |
+  bash prepare-agent.sh
+  AGENT_SOCKET="$(cat agent-home)/S.extra" \
+    envsubst '${BASE} ${AGENT_SOCKET}' <workshop.yaml.in >workshop.yaml
+  workshop launch
+  workshop connect test-git-identity-openpgp/gpg:gpg-agent \
+    test-git-identity-openpgp/system:gpg-agent
+
+restore: |
+  workshop remove || true
+  if [ -f agent-home ]; then
+    agent_home=$(cat agent-home)
+    gpgconf --homedir "$agent_home" --kill gpg-agent || true
+    rm -rf -- "$agent_home"
+  fi
+  rm -f agent-home public.asc fingerprint
+
+execute: |
+  verify_commit() {
+    GNUPGHOME="$(cat agent-home)" git -C repo verify-commit "$1" >/dev/null 2>&1
+  }
+  has_signature() {
+    git -C repo cat-file commit "$1" | grep -q '^gpgsig '
+  }
+
+  workshop info | MATCH 'status:\s+ready'
+
+  # Only the public certificate crosses into the workshop.
+  workshop exec -- gpg --batch --import /project/public.asc
+  workshop exec -- bash -lc "gpg --batch --list-keys '$(cat fingerprint)'" | \
+    MATCH 'Workshop Git Identity'
+  # Importing a public certificate can make gpg list a secret-key stub, but no
+  # private key file may exist in the workshop keyring.
+  workshop exec -- bash -lc \
+    '! find "$HOME/.gnupg" -type f -path "*/private-keys-v1.d/*" | grep -q .'
+
+  fpr=$(cat fingerprint)
+  workshop exec -- bash -lc 'git config --global user.name "Workshop Author"'
+  workshop exec -- bash -lc 'git config --global user.email "author@example.invalid"'
+  workshop exec -- bash -lc "git config --global user.signingkey '$fpr'"
+  workshop exec -- bash -lc '! git config --global --get commit.gpgsign >/dev/null'
+
+  workshop exec -- bash -lc \
+    'cd /project && git init -q repo && cd repo &&
+     git commit --allow-empty -q -m unsigned'
+
+  # Unsigned by default: no signature header, and no signature is implied.
+  if has_signature HEAD; then
+    echo 'default commit was signed' >&2
+    exit 1
+  fi
+
+  # An explicit -S produces a signature that verifies against the fixture.
+  workshop exec -- bash -lc 'cd /project/repo && git commit -S --allow-empty -q -m signed'
+  has_signature HEAD
+  verify_commit HEAD
+
+  # The private key is still on the test host, never in the workshop.
+  workshop exec -- bash -lc \
+    '! find "$HOME/.gnupg" -type f -path "*/private-keys-v1.d/*" | grep -q .'
+  gpg --homedir "$(cat agent-home)" --batch --list-secret-keys | MATCH 'sec'
+
+  # Fail closed: disconnect the signer, request a signature, and expect no
+  # commit at all — never an unsigned replacement.
+  workshop disconnect test-git-identity-openpgp/gpg:gpg-agent \
+    test-git-identity-openpgp/system:gpg-agent
+  head=$(git -C repo rev-parse HEAD)
+  if workshop exec -- bash -lc \
+    'cd /project/repo && git commit -S --allow-empty -q -m must-fail'; then
+    echo 'a requested signature succeeded without the signer' >&2
+    exit 1
+  fi
+  test "$(git -C repo rev-parse HEAD)" = "$head"
+
+  # Reconnecting restores signing. Default signing is an explicit opt-in.
+  workshop connect test-git-identity-openpgp/gpg:gpg-agent \
+    test-git-identity-openpgp/system:gpg-agent
+  workshop exec -- bash -lc 'git config --global commit.gpgsign true'
+  workshop exec -- bash -lc 'cd /project/repo && git commit --allow-empty -q -m default-signed'
+  has_signature HEAD
+  verify_commit HEAD
+
+  # OpenPGP signing works while the SSH agent was never connected.
+  if workshop exec -- bash -lc 'ssh-add -l'; then
+    echo 'the SSH agent should not be connected in this job' >&2
+    exit 1
+  fi
+
+debug: |
+  workshop connections --all || true
+  workshop exec -- bash -lc 'gpg --batch --list-keys --with-colons; git config --global --list' || true
+  git -C repo log --show-signature --oneline || true
+  workshop changes || true
+  workshop tasks || true

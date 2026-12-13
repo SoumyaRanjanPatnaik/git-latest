@@ -1,0 +1,18 @@
+name: gpg
+title: GnuPG with the host's gpg-agent
+version: 1.0.0
+summary: GnuPG that signs and decrypts with the keys of the host's gpg-agent
+description: |
+  This SDK provides GnuPG for signing, decrypting, and verifying from a
+  workshop, using the secret keys kept by the host's gpg-agent. Private keys
+  stay on the host: the host agent is reached over a tunnel that is connected
+  by hand, and any passphrase prompts appear on the host. Only public keys
+  need to be imported into the workshop.
+base: ubuntu@24.04
+architecture: amd64
+license: GPL-3.0-or-later
+plugs:
+  gpg-agent:
+    interface: tunnel
+    endpoint: $HOME/.gpg-agent-forward/S.gpg-agent
+sdkcraft-started-at: '2026-12-13T02:52:31.536288+00:00'

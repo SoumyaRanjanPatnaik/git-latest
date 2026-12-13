@@ -1,0 +1,18 @@
+# tests/main/openpgp/workshop.yaml.in
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 Canonical Ltd.
+#
+# Rendered by the task's prepare step. The try- prefix consumes the staged
+# artifacts; connections reference the bare gpg and git-identity names. The
+# system slot endpoint is the disposable host agent's restricted extra socket.
+
+name: test-git-identity-openpgp
+base: ${BASE}
+sdks:
+  - name: try-gpg
+  - name: try-git-identity
+  - name: system
+    slots:
+      gpg-agent:
+        interface: tunnel
+        endpoint: "${AGENT_SOCKET}"

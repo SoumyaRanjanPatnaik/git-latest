@@ -22,3 +22,10 @@ suites:
     summary: Test the git-identity SDK inside workshops
     environment:
       BASE/noble: ubuntu@24.04
+    prepare: |
+      # `sdkcraft test` stages only the SDK under test. The composed jobs also
+      # consume the gpg SDK, so stage the vendored packed artifact next to the
+      # try SDKs. $SPREAD_PATH is the rerooted tests/ directory; sdkcraft's
+      # prepended prepare already created ~/.local/share/workshop/try.
+      mkdir -p ~/.local/share/workshop/try/gpg
+      cp "$SPREAD_PATH"/fixtures/gpg/* ~/.local/share/workshop/try/gpg/

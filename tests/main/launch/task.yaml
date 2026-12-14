@@ -3,10 +3,9 @@
 # Copyright 2026 Canonical Ltd.
 #
 # The always-present smoke job: launch a workshop consuming the tried SDK
-# with no agents connected, verify the SDK's feature (Git and OpenSSH are
-# usable) and that check-health rolled up into a ready workshop.
+# and verify Git is usable and check-health reports a ready workshop.
 
-summary: Launch a workshop with the git-identity SDK and verify Git and OpenSSH
+summary: Use stable Git from the PPA without configuring an identity
 
 prepare: |
   envsubst '${BASE}' <workshop.yaml.in >workshop.yaml
@@ -17,10 +16,12 @@ restore: |
 
 execute: |
   workshop exec -- bash -lc 'git --version' | MATCH 'git version [0-9]+\.[0-9]+'
-  workshop exec -- bash -lc 'ssh -V 2>&1' | MATCH 'OpenSSH_[0-9]+\.[0-9]+'
+  workshop exec -- dpkg-query -W '-f=${Version}\n' git | MATCH 'ppa[0-9]+~ubuntu24\.04'
+  workshop exec -- git init -q /project/repo
+  workshop exec -- git -C /project/repo status --short --branch | MATCH '^## No commits yet'
   workshop info | MATCH 'status:\s+ready'
 
 debug: |
-  workshop exec -- bash -lc 'git --version; ssh -V' || true
+  workshop exec -- git --version || true
   workshop changes || true
   workshop tasks || true

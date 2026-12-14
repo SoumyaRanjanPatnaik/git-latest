@@ -11,13 +11,18 @@
 
 set -euo pipefail
 
-# Git and the OpenSSH client come from the archive (never stage-packages,
-# which SDKcraft rejects): the image's apt cache is used and distribution
-# security updates keep flowing.
-apt-get update
-eatmydata apt-get install git openssh-client
+# The PPA key is scoped to this repository. Its fingerprint is published at
+# https://launchpad.net/~git-core/+archive/ubuntu/ppa.
+install -Dm644 "$SDK/git-core-ppa.asc" /etc/apt/keyrings/git-core-ppa.asc
+install -Dm644 "$SDK/git-core-ppa.sources" /etc/apt/sources.list.d/git-core-ppa.sources
+apt-get update --error-on=any
 
-# The workshop user owns ~/.ssh before any agent connection or state restore.
-# setup-project repeats this idempotently, but the base snapshot must already
-# carry the directory with the right owner and mode.
-install -d -m 700 -o workshop -g workshop /home/workshop/.ssh
+# Select the newest Git the PPA publishes for this base. Fail if it is missing
+# rather than silently using the Ubuntu archive version.
+version=$(apt-cache madison git | awk -F ' *\\| *' \
+  '$3 ~ /^https:\/\/ppa\.launchpadcontent\.net\/git-core\/ppa\/ubuntu\/? / && !found++ { print $2 }')
+if [[ -z $version ]]; then
+  echo 'No Git package found in the git-core stable PPA' >&2
+  exit 1
+fi
+eatmydata apt-get install "git=$version" "git-man=$version"

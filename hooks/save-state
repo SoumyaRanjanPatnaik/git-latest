@@ -5,14 +5,13 @@
 # save-state: runs as root on the OLD revision before a refresh replaces it.
 # Harvest only the workshop-global identity data that cannot reasonably be
 # mount-backed: author, signing format/key/preference, the selected public
-# certificate, and the workshop-verified SSH known_hosts. Never copy private
-# keys, passphrases, agent sockets, whole config files, or the GnuPG home.
+# certificate. Never copy private keys, passphrases, agent sockets, whole
+# config files, or the GnuPG home.
 
 set -euo pipefail
 
 state=$SDK_STATE_DIR
 install -d -m 700 "$state"
-workshop_home=$(getent passwd workshop | cut -d: -f6)
 
 # Write a file only when the key is actually set, so an unset value stays
 # unset after restore. `--get` exits non-zero for a missing key.
@@ -35,17 +34,11 @@ format=openpgp
 if [[ -f "$state/git-gpg.format" ]]; then
   format=$(cat "$state/git-gpg.format")
 fi
-if [[ $format != ssh && -f "$state/git-user.signingkey" ]]; then
+rm -f "$state/openpgp-public.asc"
+if [[ $format == openpgp && -s "$state/git-user.signingkey" ]]; then
   signingkey=$(cat "$state/git-user.signingkey")
   if cert=$(sudo -u workshop --login gpg --batch --armor --export "$signingkey" \
     2>/dev/null) && [[ -n $cert ]]; then
     printf '%s\n' "$cert" >"$state/openpgp-public.asc"
-  else
-    rm -f "$state/openpgp-public.asc"
   fi
-fi
-
-# Host keys the user verified inside the workshop; no SSH configuration.
-if [[ -f "$workshop_home/.ssh/known_hosts" ]]; then
-  cp --preserve=mode "$workshop_home/.ssh/known_hosts" "$state/known_hosts"
 fi

@@ -6,7 +6,7 @@
 # job run against several bases; sdkcraft test drops variants whose base
 # wasn't packed.
 
-project: git-identity
+project: git-latest
 
 path: /home/ubuntu/project
 
@@ -19,13 +19,15 @@ backends:
 
 suites:
   main/:
-    summary: Test the git-identity SDK inside workshops
+    summary: Test the git-latest SDK inside workshops
     environment:
       BASE/noble: ubuntu@24.04
     prepare: |
       # `sdkcraft test` stages only the SDK under test. The composed jobs also
-      # consume the gpg SDK, so stage the vendored packed artifact next to the
+      # consume gpg-agent-forwarding and ssh-client, so stage the artifacts next to the
       # try SDKs. $SPREAD_PATH is the rerooted tests/ directory; sdkcraft's
       # prepended prepare already created ~/.local/share/workshop/try.
-      mkdir -p ~/.local/share/workshop/try/gpg
-      cp "$SPREAD_PATH"/fixtures/gpg/* ~/.local/share/workshop/try/gpg/
+      mkdir -p ~/.local/share/workshop/try/gpg-agent-forwarding
+      cp "$SPREAD_PATH"/fixtures/gpg/gpg-agent-forwarding_*.sdk* ~/.local/share/workshop/try/gpg-agent-forwarding/
+      mkdir -p ~/.local/share/workshop/try/ssh-client
+      cp "$SPREAD_PATH"/fixtures/ssh-client/ssh-client_*.sdk* ~/.local/share/workshop/try/ssh-client/

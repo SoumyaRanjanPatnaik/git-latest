@@ -2,18 +2,48 @@
 # Copyright 2026 Canonical Ltd.
 
 # Packed SDK artifacts are build output; `sdkcraft try` stages them into the
-# Workshop try area instead. The gpg fixture is the one exception: the composed
-# spread jobs need a prebuilt gpg SDK because `sdkcraft test` stages only the
-# SDK under test.
+# Workshop try area instead. The composed spread jobs need prebuilt fixtures
+# because `sdkcraft test` stages only the SDK under test.
 *.sdk
-!tests/fixtures/gpg/*.sdk
+*.sdk.sha3-384
+*.sdk.yaml
+!/tests/fixtures/gpg/*.sdk*
+!/tests/fixtures/ssh-client/*.sdk*
+/parts/
+/stage/
+/prime/
 
 # Local launch state and lock files.
 .workshop.lock
+/.opencode/
 
 # Python helper caches.
 __pycache__/
-*.pyc
+.ruff_cache/
+*.py[cod]
 
 # Spread reuse state is specific to the machine and its test VMs.
-tests/.spread-reuse.yaml
+.spread-reuse.yaml
+/tests/.craft-spread-*/
+
+# Local Store credentials and environment files.
+credentials.txt
+.env
+.env.local
+
+# Generated smoke-test files.
+/tests/main/*/workshop.yaml
+/tests/main/*/repo/
+/tests/main/*/agent-home
+/tests/main/*/fingerprint
+/tests/main/*/public.asc
+/tests/main/*/known_hosts
+/tests/main/ssh/id_selected.pub
+/tests/main/ssh/id_other.pub
+/tests/main/ssh/remote-main
+/tests/main/ssh/remote-selected
+/tests/main/refresh/.workshop/
+/tests/main/refresh/id_refresh.pub
+/tests/main/refresh/state-files
+/tests/main/refresh/expected
+/tests/main/refresh/connections

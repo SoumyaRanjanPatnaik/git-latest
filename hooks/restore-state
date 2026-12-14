@@ -33,10 +33,3 @@ if [[ -s "$state/openpgp-public.asc" ]] && command -v gpg >/dev/null 2>&1; then
   install -d -m 700 -o workshop -g workshop "$workshop_home/.gnupg"
   sudo -u workshop --login gpg --batch --import "$state/openpgp-public.asc"
 fi
-
-# Restore the workshop-verified host keys with workshop ownership.
-if [[ -f "$state/known_hosts" ]]; then
-  install -d -m 700 -o workshop -g workshop "$workshop_home/.ssh"
-  install -m 600 -o workshop -g workshop \
-    "$state/known_hosts" "$workshop_home/.ssh/known_hosts"
-fi

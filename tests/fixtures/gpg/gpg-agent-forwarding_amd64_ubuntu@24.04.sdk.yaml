@@ -1,4 +1,4 @@
-name: gpg
+name: gpg-agent-forwarding
 title: GnuPG with the host's gpg-agent
 version: 1.0.0
 summary: GnuPG that signs and decrypts with the keys of the host's gpg-agent
@@ -15,4 +15,4 @@ plugs:
   gpg-agent:
     interface: tunnel
     endpoint: $HOME/.gpg-agent-forward/S.gpg-agent
-sdkcraft-started-at: '2026-12-13T02:52:31.536288+00:00'
+sdkcraft-started-at: '2026-12-14T08:57:19.749825+00:00'

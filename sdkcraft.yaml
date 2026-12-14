@@ -1,22 +1,18 @@
-# git-identity/sdkcraft.yaml
+# git-latest/sdkcraft.yaml
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright 2026 Canonical Ltd.
 #
-# Git and OpenSSH for a workshop. The Git author identity is a workshop-global
-# setting; SSH authentication uses the identities held by the host's SSH agent
-# through Workshop's ssh-agent interface. The nil part adopts the SDK release
-# version from VERSION.
+# Latest stable Git for Workshop.
 
-name: git-identity
+name: git-latest
 adopt-info: version
-title: Git identity with the host's SSH agent
-summary: Git and OpenSSH with a workshop-global author and the host SSH agent
+title: Git latest
+summary: Latest stable Git from the Git maintainers' Ubuntu PPA
 description: |
-  This SDK provides Git and OpenSSH for a workshop. The Git author name and
-  email are ordinary workshop-global Git settings, while SSH authentication
-  uses the identities held by the host's SSH agent. Private keys stay on the
-  host, repository-local Git settings still take precedence, and the workshop
-  launches ready whether or not an agent is connected.
+  This SDK installs the latest stable Git available from the Git maintainers'
+  Ubuntu PPA. No identity setup is required to use Git. If configured,
+  workshop-global author and signing settings survive refreshes. Compose with
+  ssh-client for SSH authentication or gpg-agent-forwarding for OpenPGP signing.
 license: GPL-3.0-or-later
 
 # Multi-base layout: one platform key per base and architecture; no base or
@@ -25,19 +21,11 @@ platforms:
   ubuntu@24.04:amd64:
 
 parts:
+  apt-config:
+    plugin: dump
+    source: apt
   version:
     plugin: nil
     override-pull: |
       VERSION=$(cat "$CRAFT_PROJECT_DIR/VERSION")
       craftctl set version="$VERSION"
-  services:
-    plugin: dump
-    source: services
-    source-type: local
-
-# Workshop's ssh-agent interface supplies a proxy socket and SSH_AUTH_SOCK for
-# the workshop user. The consumer connects the plug to the built-in
-# system:ssh-agent slot by hand; a host agent is never exposed automatically.
-plugs:
-  ssh-agent:
-    interface: ssh-agent

@@ -27,7 +27,7 @@ done
 
 host_gpg=(gpg --homedir "$agent_home" --batch)
 "${host_gpg[@]}" --pinentry-mode loopback --passphrase '' \
-  --quick-generate-key 'Workshop Git Identity <git-identity@example.invalid>' \
+  --quick-generate-key 'Workshop Git Latest <git-latest@example.invalid>' \
   ed25519 sign never
 fpr=$("${host_gpg[@]}" --with-colons --list-keys |
   awk -F: '$1 == "fpr" { print $10; exit }')

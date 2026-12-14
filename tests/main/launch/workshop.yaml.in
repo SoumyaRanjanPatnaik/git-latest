@@ -3,10 +3,9 @@
 # Copyright 2026 Canonical Ltd.
 #
 # Rendered by the task's prepare step (envsubst substitutes ${BASE}). The
-# try- prefix consumes the artifact sdkcraft test staged into the try area;
-# it belongs in sdks: only — connections: reference the bare git-identity.
+# try- prefix consumes the artifact sdkcraft test staged into the try area.
 
-name: test-git-identity
+name: test-git-latest
 base: ${BASE}
 sdks:
-  - name: try-git-identity
+  - name: try-git-latest

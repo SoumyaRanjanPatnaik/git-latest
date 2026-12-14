@@ -30,8 +30,8 @@ prepare: |
   printf '%s\n' "$fpr" >fingerprint
   "${host_gpg[@]}" --armor --export "$fpr" >public.asc
 
-  agent_dir=/tmp/git-identity-refresh-agent
-  remote_dir=/tmp/git-identity-refresh-remote
+  agent_dir=/tmp/git-latest-refresh-agent
+  remote_dir=/tmp/git-latest-refresh-remote
   rm -rf "$agent_dir" "$remote_dir"
   mkdir -p "$agent_dir" "$remote_dir"
   ssh-agent -s </dev/null >"$agent_dir/agent.env" 2>/dev/null
@@ -78,9 +78,9 @@ prepare: |
   AGENT_SOCKET="$agent_home/S.extra" \
     envsubst '${BASE} ${AGENT_SOCKET}' <workshop.yaml.in >workshop.yaml
   workshop launch
-  workshop connect test-git-identity-refresh/gpg:gpg-agent \
-    test-git-identity-refresh/system:gpg-agent
-  workshop connect test-git-identity-refresh/git-identity:ssh-agent
+  workshop connect test-git-latest-refresh/gpg-agent-forwarding:gpg-agent \
+    test-git-latest-refresh/system:gpg-agent
+  workshop connect test-git-latest-refresh/ssh-client:ssh-agent
 
 restore: |
   workshop remove || true
@@ -89,8 +89,8 @@ restore: |
     gpgconf --homedir "$agent_home" --kill gpg-agent || true
     rm -rf -- "$agent_home"
   fi
-  if [ -f /tmp/git-identity-refresh-remote/sshd.pid ]; then
-    sudo kill "$(cat /tmp/git-identity-refresh-remote/sshd.pid)" 2>/dev/null || true
+  if [ -f /tmp/git-latest-refresh-remote/sshd.pid ]; then
+    sudo kill "$(cat /tmp/git-latest-refresh-remote/sshd.pid)" 2>/dev/null || true
   fi
   runtime_dir="/run/user/$(id -u)"
   if [ -S "$runtime_dir/bus" ]; then
@@ -98,12 +98,12 @@ restore: |
       DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
       systemctl --user unset-environment SSH_AUTH_SOCK || true
   fi
-  if [ -f /tmp/git-identity-refresh-agent/agent.env ]; then
-    . /tmp/git-identity-refresh-agent/agent.env >/dev/null 2>&1 || true
+  if [ -f /tmp/git-latest-refresh-agent/agent.env ]; then
+    . /tmp/git-latest-refresh-agent/agent.env >/dev/null 2>&1 || true
     ssh-agent -k >/dev/null 2>&1 || true
   fi
   rm -rf agent-home public.asc fingerprint .workshop \
-    /tmp/git-identity-refresh-agent /tmp/git-identity-refresh-remote \
+    /tmp/git-latest-refresh-agent /tmp/git-latest-refresh-remote \
     id_refresh.pub known_hosts state-files expected \
     /tmp/refresh-before /tmp/refresh-after
 
@@ -118,14 +118,14 @@ execute: |
   gateway=$(workshop exec -- bash -lc \
     "ip route show default | awk '/^default/ {print \$3; exit}'")
   test -n "$gateway"
-  remote="/tmp/git-identity-refresh-remote/repo.git"
+  remote="/tmp/git-latest-refresh-remote/repo.git"
 
   # A first launch with no saved state is Ready.
   workshop info | MATCH 'status:\s+ready'
 
   # Verify the server host key once and store it in the workshop.
   printf '[%s]:2222 %s\n' "$gateway" \
-    "$(cat /tmp/git-identity-refresh-remote/host_key.pub)" >known_hosts
+    "$(cat /tmp/git-latest-refresh-remote/host_key.pub)" >known_hosts
   workshop exec -- install -m 600 -D /project/known_hosts /home/workshop/.ssh/known_hosts
 
   # Configure the identity exactly as the README describes.
@@ -151,37 +151,36 @@ execute: |
   # after a refresh (the old revision is gone), so invoke the state hook with a
   # scratch directory as a contract check. The refresh below still verifies the
   # user-observable result.
-  workshop exec -- sudo rm -rf /tmp/git-identity-state
-  hook=$(workshop exec -- sudo find /var/lib/workshop/sdk/git-identity \
+  workshop exec -- sudo rm -rf /tmp/git-latest-state
+  hook=$(workshop exec -- sudo find /var/lib/workshop/sdk/git-latest \
     -type f -name save-state)
   test -n "$hook"
-  workshop exec -- sudo env SDK_STATE_DIR=/tmp/git-identity-state \
-    SDK=/var/lib/workshop/sdk/git-identity "$hook"
-  workshop exec -- sudo bash -lc 'ls -1 /tmp/git-identity-state' >state-files
+  workshop exec -- sudo env SDK_STATE_DIR=/tmp/git-latest-state \
+    SDK=/var/lib/workshop/sdk/git-latest "$hook"
+  workshop exec -- sudo bash -lc 'ls -1 /tmp/git-latest-state' >state-files
   cat >expected <<EOF
   git-commit.gpgsign
   git-gpg.format
   git-user.email
   git-user.name
   git-user.signingkey
-  known_hosts
   openpgp-public.asc
   EOF
   diff -u expected state-files
   workshop exec -- sudo bash -lc \
-    '! grep -R -q "PRIVATE KEY" /tmp/git-identity-state &&
-     test ! -e /tmp/git-identity-state/private-keys-v1.d &&
-     test ! -e /tmp/git-identity-state/pubring.kbx &&
-     grep -q "BEGIN PGP PUBLIC KEY BLOCK" /tmp/git-identity-state/openpgp-public.asc'
-  workshop exec -- sudo rm -rf /tmp/git-identity-state
+    '! grep -R -q "PRIVATE KEY" /tmp/git-latest-state &&
+     test ! -e /tmp/git-latest-state/private-keys-v1.d &&
+     test ! -e /tmp/git-latest-state/pubring.kbx &&
+     grep -q "BEGIN PGP PUBLIC KEY BLOCK" /tmp/git-latest-state/openpgp-public.asc'
+  workshop exec -- sudo rm -rf /tmp/git-latest-state
 
   # Refresh for real by adding an in-project SDK to the definition.
-  sed -i '/- name: try-git-identity/a\  - name: project-refresh-marker' workshop.yaml
+  sed -i '/- name: try-git-latest/a\  - name: project-refresh-marker' workshop.yaml
   workshop refresh
   workshop info | MATCH 'status:\s+ready'
   workshop connections --all >connections
-  MATCH 'gpg:gpg-agent.*system:gpg-agent' <connections
-  MATCH 'ssh-agent.*system:ssh-agent' <connections
+  MATCH 'gpg-agent-forwarding:gpg-agent.*system:gpg-agent' <connections
+  MATCH 'ssh-client:ssh-agent.*system:ssh-agent' <connections
 
   # Author, signing key, and the explicit signing preference survived.
   workshop exec -- bash -lc \
@@ -212,7 +211,7 @@ execute: |
 
   # An explicit false signing preference is preserved too.
   workshop exec -- bash -lc 'git config --global commit.gpgsign false'
-  sed -i '/- name: try-git-identity/a\  - name: project-refresh-marker2' workshop.yaml
+  sed -i '/- name: try-git-latest/a\  - name: project-refresh-marker2' workshop.yaml
   workshop refresh
   workshop info | MATCH 'status:\s+ready'
   workshop exec -- bash -lc \
@@ -234,6 +233,6 @@ debug: |
   workshop info || true
   workshop exec -- bash -lc 'git config --global --list; gpg --batch --list-keys; cat ~/.ssh/known_hosts' || true
   git -C repo log --show-signature --oneline || true
-  git --git-dir=/tmp/git-identity-refresh-remote/repo.git show-ref || true
+  git --git-dir=/tmp/git-latest-refresh-remote/repo.git show-ref || true
   workshop changes || true
   workshop tasks || true

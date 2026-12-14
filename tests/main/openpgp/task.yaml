@@ -15,8 +15,8 @@ prepare: |
   AGENT_SOCKET="$(cat agent-home)/S.extra" \
     envsubst '${BASE} ${AGENT_SOCKET}' <workshop.yaml.in >workshop.yaml
   workshop launch
-  workshop connect test-git-identity-openpgp/gpg:gpg-agent \
-    test-git-identity-openpgp/system:gpg-agent
+  workshop connect test-git-latest-openpgp/gpg-agent-forwarding:gpg-agent \
+    test-git-latest-openpgp/system:gpg-agent
 
 restore: |
   workshop remove || true
@@ -40,7 +40,7 @@ execute: |
   # Only the public certificate crosses into the workshop.
   workshop exec -- gpg --batch --import /project/public.asc
   workshop exec -- bash -lc "gpg --batch --list-keys '$(cat fingerprint)'" | \
-    MATCH 'Workshop Git Identity'
+    MATCH 'Workshop Git Latest'
   # Importing a public certificate can make gpg list a secret-key stub, but no
   # private key file may exist in the workshop keyring.
   workshop exec -- bash -lc \
@@ -74,8 +74,8 @@ execute: |
 
   # Fail closed: disconnect the signer, request a signature, and expect no
   # commit at all — never an unsigned replacement.
-  workshop disconnect test-git-identity-openpgp/gpg:gpg-agent \
-    test-git-identity-openpgp/system:gpg-agent
+  workshop disconnect test-git-latest-openpgp/gpg-agent-forwarding:gpg-agent \
+    test-git-latest-openpgp/system:gpg-agent
   head=$(git -C repo rev-parse HEAD)
   if workshop exec -- bash -lc \
     'cd /project/repo && git commit -S --allow-empty -q -m must-fail'; then
@@ -85,8 +85,8 @@ execute: |
   test "$(git -C repo rev-parse HEAD)" = "$head"
 
   # Reconnecting restores signing. Default signing is an explicit opt-in.
-  workshop connect test-git-identity-openpgp/gpg:gpg-agent \
-    test-git-identity-openpgp/system:gpg-agent
+  workshop connect test-git-latest-openpgp/gpg-agent-forwarding:gpg-agent \
+    test-git-latest-openpgp/system:gpg-agent
   workshop exec -- bash -lc 'git config --global commit.gpgsign true'
   workshop exec -- bash -lc 'cd /project/repo && git commit --allow-empty -q -m default-signed'
   has_signature HEAD

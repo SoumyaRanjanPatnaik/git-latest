@@ -4,7 +4,7 @@
 #
 # Rendered by the task's prepare step (envsubst substitutes ${BASE}).
 
-name: test-git-identity
+name: test-git-latest
 base: ${BASE}
 sdks:
-  - name: try-git-identity
+  - name: try-git-latest

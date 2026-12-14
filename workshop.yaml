@@ -2,24 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright 2026 Canonical Ltd.
 #
-# Throwaway consumer definition for the try loop: `sdkcraft try` in each SDK
-# source tree, then `workshop launch --wait-on-error` from this directory.
-#
-# Both capabilities are connected by hand after launch:
-#   workshop connect git-identity-try/gpg:gpg-agent git-identity-try/system:gpg-agent
-#   workshop connect git-identity-try/git-identity:ssh-agent
-# Connection references use the bare SDK name, not the try- alias.
-#
-# The slot endpoint is the host's gpg-agent restricted extra socket; find it
-# with `gpgconf --list-dirs agent-extra-socket` and adjust if it differs.
+# Standalone consumer for the try loop: run `sdkcraft try`, then
+# `workshop launch --wait-on-error` from this directory. See the README
+# for optional author settings, SSH authentication, and commit signing.
 
-name: git-identity-try
+name: git-latest-try
 base: ubuntu@24.04
 sdks:
-  - name: try-gpg
-  - name: try-git-identity
-  - name: system
-    slots:
-      gpg-agent:
-        interface: tunnel
-        endpoint: $XDG_RUNTIME_DIR/gnupg/S.gpg-agent.extra
+  - name: try-git-latest

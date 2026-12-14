@@ -3,14 +3,14 @@
 # Copyright 2026 Canonical Ltd.
 #
 # Rendered by the task's prepare step. The try- prefix consumes the staged
-# artifacts; connections reference the bare gpg and git-identity names. The
+# artifacts; the manual connection references gpg-agent-forwarding. The
 # system slot endpoint is the disposable host agent's restricted extra socket.
 
-name: test-git-identity-openpgp
+name: test-git-latest-openpgp
 base: ${BASE}
 sdks:
-  - name: try-gpg
-  - name: try-git-identity
+  - name: try-gpg-agent-forwarding
+  - name: try-git-latest
   - name: system
     slots:
       gpg-agent:

@@ -6,11 +6,12 @@
 # never connected, so the push below proves SSH authentication works with
 # OpenPGP disconnected. Connections use the bare SDK names.
 
-name: test-git-identity-ssh
+name: test-git-latest-ssh
 base: ${BASE}
 sdks:
-  - name: try-gpg
-  - name: try-git-identity
+  - name: try-gpg-agent-forwarding
+  - name: try-git-latest
+  - name: try-ssh-client
   - name: system
     slots:
       gpg-agent:
